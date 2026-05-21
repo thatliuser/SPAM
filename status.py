@@ -46,6 +46,11 @@ class Status(CLI):
             action='store_true',
             help='Use option to apply configuration settings across different nodes created from training cloning.'
         )
+        self.parser.add_argument(
+            '--shutdown',
+            action='store_true',
+            help='Shutdown the VMs.'
+        )
 
     def post_process_args(self, options):
         """Post-process and validate arguments"""
@@ -61,7 +66,7 @@ class Status(CLI):
             raise ValidationError("The 'vmid' argument is required unless -r or --crossnode is set")
         
         # Validate that at least one operation is specified
-        if not any([options.start, options.stop, options.destroy]):
+        if not any([options.start, options.stop, options.destroy, options.shutdown]):
             raise ValidationError("Must specify an operation: --start, --stop, or --destroy")
         
         # Validate mutually exclusive operations
@@ -107,6 +112,8 @@ class Status(CLI):
             func = self._stop_vm
         elif self.options.destroy:
             func = self._destroy_vm
+        elif self.options.shutdown:
+            func = self._shutdown_vm
         
         try:
             if self.options.vmid:
@@ -159,6 +166,20 @@ class Status(CLI):
         except Exception as e:
             self.logger.error(f"Failed to stop VM {vmid} on node {node}: {e}")
             raise ProxmoxAPIError(f"Failed to stop VM {vmid}: {e}")
+
+    def _shutdown_vm(self, node: str, vmid: int) -> None:
+        """Shutdown a single VM"""
+        try:
+            node = validate_node_name(node)
+            vmid = validate_vmid(vmid)
+            
+            self.logger.info(f"Shutting down VM {vmid} on node {node}")
+            task_id = self.prox.nodes(node).qemu(vmid).status.shutdown.post()
+            utils.block_until_done(self.prox, task_id, node)
+            self.logger.info(f"Successfully shut down VM {vmid} on node {node}")
+        except Exception as e:
+            self.logger.error(f"Failed to shut down VM {vmid} on node {node}: {e}")
+            raise ProxmoxAPIError(f"Failed to shut down VM {vmid}: {e}")
 
     def _destroy_vm(self, node: str, vmid: int) -> None:
         """Destroy a single VM (stop then delete)"""

@@ -280,18 +280,19 @@ class Clone(CLI):
 
             router_ip = self.environment.env["router_ip"]
             gw = self.environment.env["gw"]
-            bridge = int(self.environment.env["bridge_start"])
+            bridge = self.environment.env["bridge"]
+            vlan = int(self.environment.env["vlan_start"])
             router = None
             clone_count = 0
             
             # Show confirmation dialog
-            bridge_end = bridge + math.ceil(copies / len(self.environment.nodes)) - 1
+            vlan_end = vlan + math.ceil(copies / len(self.environment.nodes)) - 1
             router_end = router_ip.replace('X', str(copies))
             
             self.logger.info(
                 f"Planning to clone {copies} copies of environment starting from VMID {vmid} to {vmid + size * copies - 1}"
             )
-            self.logger.info(f"Will use bridges vmbr{bridge} to vmbr{bridge_end} across nodes {', '.join(self.environment.nodes)}")
+            self.logger.info(f"Will use bridge {bridge}, vlan tags {vlan} to {vlan_end} across nodes {', '.join(self.environment.nodes)}")
             self.logger.info(f"Router IPs will span {router_ip.replace('X', '1')} to {router_end}")
             
             confirm = input("Continue? (Y/N): ")
@@ -335,20 +336,20 @@ class Clone(CLI):
                                     node,
                                     vmid,
                                     ipconfig0=f"ip={router_ip.replace('X', str(clone_count + 1))},gw={gw}",
-                                    net1=f"model=virtio,bridge=vmbr{bridge}",
+                                    net1=f"model=virtio,bridge={bridge},tag={vlan}",
                                 )
                             else:
                                 # Regular VM
                                 net_config = config.get("net0", "")
                                 model = "virtio"  # Default
                                 if net_config:
-                                    model = net_config.split(",")[0].split("=")[1] if "=" in net_config.split(",")[0] else "virtio"
+                                    model = net_config.split(",")[0].split("=")[0] if "=" in net_config.split(",")[0] else "virtio"
 
                                 cloudinit.set_cloudinit(
                                     self.prox,
                                     node,
                                     vmid,
-                                    net0=f"model={model},bridge=vmbr{bridge}",
+                                    net0=f"model={model},bridge={bridge},tag={vlan}",
                                 )
                             
                             # Create base snapshot
@@ -365,7 +366,7 @@ class Clone(CLI):
                     clone_count += 1
                     if clone_count >= copies:
                         break
-                bridge += 1
+                vlan += 1
             
             self.logger.info("Training cloning completed successfully")
         except KeyError as e:
